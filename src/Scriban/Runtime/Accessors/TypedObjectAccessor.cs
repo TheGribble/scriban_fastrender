@@ -30,6 +30,7 @@ namespace Scriban.Runtime.Accessors
         private readonly MemberRenamerDelegate _renamer;
         private readonly Dictionary<string, MemberInfo> _members;
         private PropertyInfo? _indexer;
+        private readonly Dictionary<string, Func<object, object?>?> _fastGetters = new Dictionary<string, Func<object, object?>?>();
 
         [RequiresUnreferencedCode("TypedObjectAccessor uses reflection to access fields and properties of the target type.")]
         public TypedObjectAccessor([DynamicallyAccessedMembers(TypeAccessedMembers)] Type targetType, MemberFilterDelegate? filter, MemberRenamerDelegate? renamer) : this(targetType, null, filter, renamer)
@@ -80,6 +81,56 @@ namespace Scriban.Runtime.Accessors
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Gets a delegate reading the specified field or property of a target (faster than reflection), or null if
+        /// the member does not exist or no such delegate can be created.
+        /// </summary>
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reads a member that was already discovered by reflection on a type kept by DynamicallyAccessedMembers.")]
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Falls back to reflection when the expression can not be compiled.")]
+        internal Func<object, object?>? GetFastGetter(string member)
+        {
+            if (!TemplateContext.UseCompiledDelegates)
+            {
+                return null;
+            }
+
+            if (!_members.TryGetValue(member, out var memberInfo))
+            {
+                return null;
+            }
+
+            lock (_fastGetters)
+            {
+                if (_fastGetters.TryGetValue(member, out var existing))
+                {
+                    return existing;
+                }
+
+                Func<object, object?>? getter = null;
+                try
+                {
+                    var declaringType = memberInfo.DeclaringType;
+                    if (declaringType is not null && !declaringType.IsGenericTypeDefinition)
+                    {
+                        var parameter = System.Linq.Expressions.Expression.Parameter(typeof(object), "target");
+                        var instance = System.Linq.Expressions.Expression.Convert(parameter, declaringType);
+                        System.Linq.Expressions.Expression? access = memberInfo is FieldInfo field
+                            ? System.Linq.Expressions.Expression.Field(instance, field)
+                            : System.Linq.Expressions.Expression.Property(instance, (PropertyInfo)memberInfo);
+                        var body = System.Linq.Expressions.Expression.Convert(access, typeof(object));
+                        getter = System.Linq.Expressions.Expression.Lambda<Func<object, object?>>(body, parameter).Compile();
+                    }
+                }
+                catch (Exception)
+                {
+                    getter = null;
+                }
+
+                _fastGetters[member] = getter;
+                return getter;
+            }
         }
 
         public bool TryGetItem(TemplateContext context, SourceSpan span, object target, object index, out object? value)

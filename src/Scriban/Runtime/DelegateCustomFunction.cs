@@ -5,6 +5,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -169,9 +170,78 @@ namespace Scriban.Runtime
             return new InternalDelegateCustomFunction<T1, T2, T3, T4, T5, TResult>(func);
         }
 
+        private Func<object?[], object?>? _invoker;
+        private bool _invokerFailed;
+
         protected virtual object? InvokeImpl(TemplateContext context, SourceSpan span, object?[] arguments)
         {
+            var invoker = _invoker;
+            if (invoker is null && !_invokerFailed && TemplateContext.UseCompiledDelegates)
+            {
+                _invoker = invoker = CreateInvoker();
+                _invokerFailed = invoker is null;
+            }
+
+            if (invoker is not null)
+            {
+                return invoker(arguments);
+            }
+
             return _del is not null ? _del.DynamicInvoke(arguments) : Method.Invoke(Target, arguments);
+        }
+
+        /// <summary>
+        /// Compiles a delegate calling the target (much faster than reflection). Returns null if the target can't be called that way.
+        /// </summary>
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Calls a method that was already reflected on.")]
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Falls back to reflection when the expression can not be compiled.")]
+        private Func<object?[], object?>? CreateInvoker()
+        {
+            try
+            {
+                var parameters = _del is not null ? _del.GetType().GetMethod(nameof(Action.Invoke))!.GetParameters() : Method.GetParameters();
+                var argumentsParameter = System.Linq.Expressions.Expression.Parameter(typeof(object[]), "arguments");
+                var callArguments = new System.Linq.Expressions.Expression[parameters.Length];
+                for (int i = 0; i < parameters.Length; i++)
+                {
+                    var parameterType = parameters[i].ParameterType;
+                    if (parameterType.IsByRef || parameterType.IsPointer)
+                    {
+                        return null;
+                    }
+
+                    var argument = System.Linq.Expressions.Expression.ArrayIndex(argumentsParameter, System.Linq.Expressions.Expression.Constant(i));
+                    callArguments[i] = System.Linq.Expressions.Expression.Convert(argument, parameterType);
+                }
+
+                System.Linq.Expressions.Expression call;
+                Type returnType;
+                if (_del is not null)
+                {
+                    call = System.Linq.Expressions.Expression.Invoke(System.Linq.Expressions.Expression.Constant(_del), callArguments);
+                    returnType = _del.GetType().GetMethod(nameof(Action.Invoke))!.ReturnType;
+                }
+                else
+                {
+                    if (Method.DeclaringType is null || Method.DeclaringType.IsGenericTypeDefinition || Method.ContainsGenericParameters)
+                    {
+                        return null;
+                    }
+
+                    System.Linq.Expressions.Expression? instance = Method.IsStatic ? null : System.Linq.Expressions.Expression.Convert(System.Linq.Expressions.Expression.Constant(Target), Method.DeclaringType);
+                    call = System.Linq.Expressions.Expression.Call(instance, Method, callArguments);
+                    returnType = Method.ReturnType;
+                }
+
+                System.Linq.Expressions.Expression body = returnType == typeof(void)
+                    ? System.Linq.Expressions.Expression.Block(call, System.Linq.Expressions.Expression.Constant(null, typeof(object)))
+                    : System.Linq.Expressions.Expression.Convert(call, typeof(object));
+                return System.Linq.Expressions.Expression.Lambda<Func<object?[], object?>>(body, argumentsParameter).Compile();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         private static MethodInfo GetDelegateMethod(Delegate del)
@@ -202,6 +272,94 @@ namespace Scriban.Runtime
             }
 
             return mergedParameters;
+        }
+
+        /// <summary>
+        /// True when the plan can evaluate the arguments straight into the reflection arguments (see <see cref="PrepareDirect"/>).
+        /// </summary>
+        internal bool CanInvokeDirect => CanBeInvokedDirectly;
+
+        /// <summary>
+        /// Evaluates the arguments of a call straight into a rented reflection argument array (no intermediate <see cref="ScriptArray"/>).
+        /// The caller must pass the result to <see cref="InvokePrepared"/> and then to <see cref="TemplateContext.ReleaseReflectionArguments"/>.
+        /// </summary>
+        internal object?[] PrepareDirect(TemplateContext context, IReadOnlyList<ScriptExpression>? argumentExpressions, bool hasPipedValue, object? pipedValue, Runtime.Plan.PlanNode[] arguments)
+        {
+            var reflectArgs = context.GetOrCreateReflectionArguments(Parameters.Length);
+            try
+            {
+                var index = _firstIndexOfUserParameters;
+                var end = index + _expectedNumberOfParameters;
+                if (hasPipedValue)
+                {
+                    var pipedSpan = argumentExpressions is not null && argumentExpressions.Count > 0 ? argumentExpressions[0].Span : context.CurrentSpan;
+                    reflectArgs[index] = context.ToObject(pipedSpan, pipedValue, Parameters[index].ParameterType);
+                    index++;
+                }
+
+                // Like the interpreter, each argument is converted right after its evaluation, reporting errors at its location
+                var expressionOffset = hasPipedValue ? 1 : 0;
+                for (int i = 0; i < arguments.Length; i++)
+                {
+                    var value = arguments[i].Eval(context);
+                    var span = argumentExpressions is not null && expressionOffset + i < argumentExpressions.Count ? argumentExpressions[expressionOffset + i].Span : context.CurrentSpan;
+                    reflectArgs[index] = context.ToObject(span, value, Parameters[index].ParameterType);
+                    index++;
+                }
+
+                for (; index < end; index++)
+                {
+                    var parameter = Parameters[index];
+                    reflectArgs[index] = parameter.HasDefaultValue ? parameter.DefaultValue : null;
+                }
+            }
+            catch
+            {
+                context.ReleaseReflectionArguments(reflectArgs);
+                throw;
+            }
+            return reflectArgs;
+        }
+
+        /// <summary>
+        /// Converts the arguments prepared by <see cref="PrepareDirect"/> in place and calls the function.
+        /// </summary>
+        internal object? InvokePrepared(TemplateContext context, ScriptNode caller, object?[] reflectArgs, int givenCount)
+        {
+            var callerSpan = caller.Span;
+            if (_hasTemplateContext)
+            {
+                reflectArgs[0] = context;
+                if (_hasSpan)
+                {
+                    reflectArgs[1] = callerSpan;
+                }
+            }
+
+            // Arguments written in the call (and the piped value) were converted already: convert the default values
+            var end = _firstIndexOfUserParameters + _expectedNumberOfParameters;
+            for (int i = _firstIndexOfUserParameters; i < end; i++)
+            {
+                var relative = i - _firstIndexOfUserParameters;
+                if (relative >= givenCount)
+                {
+                    reflectArgs[i] = context.ToObject(callerSpan, reflectArgs[i], Parameters[i].ParameterType);
+                }
+            }
+
+            try
+            {
+                return InvokeImpl(context, callerSpan, reflectArgs);
+            }
+            catch (TargetInvocationException exception)
+            {
+                if (exception.InnerException is not null)
+                {
+                    throw exception.InnerException;
+                }
+
+                throw new ScriptRuntimeException(callerSpan, $"Unexpected exception when calling {caller}");
+            }
         }
 
         [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Array element type is known from the method's parameter type at import time.")]

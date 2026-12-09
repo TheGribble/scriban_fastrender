@@ -487,7 +487,7 @@ namespace Scriban
         /// <summary>
         /// Gets the current node being evaluated.
         /// </summary>
-        public ScriptNode? CurrentNode { get; private set; }
+        public ScriptNode? CurrentNode { get; internal set; }
 
         public SourceSpan CurrentSpan => CurrentNode?.Span ?? new SourceSpan();
 
@@ -1055,6 +1055,7 @@ namespace Scriban
             CachedTemplates.Clear();
             _memberAccessors.Clear();
             BuiltinState.Clear();
+            AccessorEpoch++;
             ResetOutputLimitTracking();
         }
 
@@ -1113,20 +1114,19 @@ namespace Scriban
 
         public void EnterRecursive(ScriptNode? node)
         {
-            var span = node?.Span ?? CurrentSpan;
             try
             {
                 RuntimeHelpers.EnsureSufficientExecutionStack();
             }
             catch (InsufficientExecutionStackException)
             {
-                throw new ScriptRuntimeException(span, $"Exceeding recursive depth limit, near to stack overflow");
+                throw new ScriptRuntimeException(node?.Span ?? CurrentSpan, $"Exceeding recursive depth limit, near to stack overflow");
             }
 
             _callDepth++;
             if (RecursiveLimit != 0 && _callDepth > RecursiveLimit)
             {
-                throw new ScriptRuntimeException(span, $"Exceeding number of recursive depth limit `{RecursiveLimit}` for node: `{node}`"); // unit test: 305-func-error2.txt
+                throw new ScriptRuntimeException(node?.Span ?? CurrentSpan, $"Exceeding number of recursive depth limit `{RecursiveLimit}` for node: `{node}`"); // unit test: 305-func-error2.txt
             }
         }
 

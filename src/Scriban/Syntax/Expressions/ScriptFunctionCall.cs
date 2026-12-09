@@ -589,7 +589,7 @@ namespace Scriban.Syntax
             }
         }
 
-        private static int GetParameterIndexByName(IScriptFunctionInfo functionInfo, string? name)
+        internal static int GetParameterIndexByName(IScriptFunctionInfo functionInfo, string? name)
         {
             if (name is null)
             {

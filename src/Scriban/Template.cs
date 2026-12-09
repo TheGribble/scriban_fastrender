@@ -269,7 +269,15 @@ namespace Scriban
                     return null;
                 }
 
-                var result = context.Evaluate(Page);
+                object? result;
+                if (context.CanUsePlan && GetPlan() is { } plan)
+                {
+                    result = context.RunPlan(Page, plan);
+                }
+                else
+                {
+                    result = context.Evaluate(Page);
+                }
                 if (render)
                 {
                     if (context.EnableOutput && result is not null)
@@ -286,6 +294,18 @@ namespace Scriban
                     context.PopSourceFile();
                 }
             }
+        }
+
+        private Runtime.Plan.PlanNode? _plan;
+
+        private Runtime.Plan.PlanNode? GetPlan()
+        {
+            var plan = _plan;
+            if (plan is null && Page is not null)
+            {
+                _plan = plan = Runtime.Plan.TemplatePlan.Compile(Page);
+            }
+            return plan;
         }
 
         private void CheckErrors()

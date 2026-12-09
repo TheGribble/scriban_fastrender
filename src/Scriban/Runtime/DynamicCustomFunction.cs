@@ -133,7 +133,22 @@ namespace Scriban.Runtime
                     : new ScriptParameterInfo(parameterType, parameterName);
                 _parameterCanAcceptNull[i] = CanAcceptNull(parameterInfo);
             }
+
+            // Plain positional functions can be invoked by the template plan without going through the generic call logic
+            CanBeInvokedDirectly = _varParamKind == ScriptVarParamKind.None && _expectedNumberOfParameters < ScriptFunctionCall.MaximumParameterCount;
+            for (int i = 0; i < _parameterInfos.Length && CanBeInvokedDirectly; i++)
+            {
+                if (typeof(ScriptExpression).IsAssignableFrom(_parameterInfos[i].ParameterType))
+                {
+                    CanBeInvokedDirectly = false;
+                }
+            }
         }
+
+        /// <summary>
+        /// True if this function has no variable parameters and no parameter receiving a <see cref="ScriptExpression"/>.
+        /// </summary>
+        internal bool CanBeInvokedDirectly { get; }
 
 #if !SCRIBAN_NO_ASYNC
         protected async ValueTask<object?> ConfigureAwait(object? result)

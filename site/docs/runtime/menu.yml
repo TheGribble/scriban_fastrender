@@ -5,6 +5,7 @@ doc:
   - {path: scriptobject.md, title: "ScriptObject"}
   - {path: variable-stack.md, title: "Variable stack"}
   - {path: member-renamer.md, title: "Member renamer"}
+  - {path: fast-rendering.md, title: "Fast rendering"}
   - {path: includes.md, title: "Includes"}
   - {path: ast.md, title: "Lexer, Parser & AST"}
   - {path: extending.md, title: "Extending"}

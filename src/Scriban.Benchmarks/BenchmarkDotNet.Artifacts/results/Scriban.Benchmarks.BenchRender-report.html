@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Scriban.Benchmarks.BenchRender-20261209-100255</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.15.8, Linux Ubuntu 24.04.5 LTS (Noble Numbat)
+Intel Core i7-8550U CPU 1.80GHz (Max: 3.40GHz) (Kaby Lake R), 1 CPU, 8 logical and 4 physical cores
+.NET SDK 10.0.201
+  [Host]   : .NET 10.0.5 (10.0.5, 10.0.526.15411), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 10.0.5 (10.0.5, 10.0.526.15411), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Gen0</th><th>Allocated</th>
+</tr>
+</thead><tbody><tr><td>Vars</td><td>320.4 ns</td><td>104.89 ns</td><td>5.75 ns</td><td>0.0267</td><td>112 B</td>
+</tr><tr><td>Prop</td><td>321.0 ns</td><td>169.68 ns</td><td>9.30 ns</td><td>0.0381</td><td>160 B</td>
+</tr><tr><td>Nested</td><td>512.7 ns</td><td>178.16 ns</td><td>9.77 ns</td><td>0.0467</td><td>196 B</td>
+</tr><tr><td>ScriptObj</td><td>390.2 ns</td><td>39.38 ns</td><td>2.16 ns</td><td>0.0262</td><td>111 B</td>
+</tr><tr><td>Pipe</td><td>1,021.1 ns</td><td>13.55 ns</td><td>0.74 ns</td><td>0.0572</td><td>240 B</td>
+</tr><tr><td>Func</td><td>1,048.1 ns</td><td>194.51 ns</td><td>10.66 ns</td><td>0.0896</td><td>376 B</td>
+</tr><tr><td>Cond</td><td>277.4 ns</td><td>83.48 ns</td><td>4.58 ns</td><td>0.0324</td><td>136 B</td>
+</tr><tr><td>Loop</td><td>1,708.2 ns</td><td>137.59 ns</td><td>7.54 ns</td><td>0.1431</td><td>600 B</td>
+</tr><tr><td>LoopScript</td><td>2,221.0 ns</td><td>2,451.70 ns</td><td>134.39 ns</td><td>0.0839</td><td>360 B</td>
+</tr><tr><td>Assign</td><td>648.1 ns</td><td>55.60 ns</td><td>3.05 ns</td><td>0.0515</td><td>216 B</td>
+</tr><tr><td>Medium</td><td>3,332.5 ns</td><td>1,754.20 ns</td><td>96.15 ns</td><td>0.2480</td><td>1040 B</td>
+</tr><tr><td>Eval</td><td>231.8 ns</td><td>110.26 ns</td><td>6.04 ns</td><td>0.0343</td><td>144 B</td>
+</tr><tr><td>EvalCond</td><td>186.9 ns</td><td>70.22 ns</td><td>3.85 ns</td><td>0.0200</td><td>84 B</td>
+</tr></tbody></table>
+</body>
+</html>

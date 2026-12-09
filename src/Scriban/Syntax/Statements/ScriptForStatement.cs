@@ -94,8 +94,20 @@ namespace Scriban.Syntax
             {
                 throw new ScriptRuntimeException(Span, "Invalid for statement. Body is required.");
             }
+            var planBody = PlanBody;
+            if (planBody is not null && context.PlanActive)
+            {
+                context.CurrentNode = Body;
+                return planBody.Eval(context);
+            }
             return context.Evaluate(Body);
         }
+
+        /// <summary>The body of the loop compiled in the execution plan of the template, run when the plan is active.</summary>
+        internal Runtime.Plan.PlanNode? PlanBody;
+
+        /// <summary>The iterator expression compiled in the execution plan, evaluated when the plan is active.</summary>
+        internal Runtime.Plan.PlanNode? PlanIterator;
 
         protected virtual ScriptVariable GetLoopVariable(TemplateContext context)
         {
@@ -111,7 +123,18 @@ namespace Scriban.Syntax
                 throw new ScriptRuntimeException(Span, "Invalid for statement. Variable and iterator are required.");
             }
 
-            var loopIterator = context.Evaluate(iterator);
+            object? loopIterator;
+            var planIterator = PlanIterator;
+            if (planIterator is not null && context.PlanActive)
+            {
+                context.CurrentNode = iterator;
+                loopIterator = planIterator.Eval(context);
+                context.CurrentNode = this;
+            }
+            else
+            {
+                loopIterator = context.Evaluate(iterator);
+            }
             var list = loopIterator as IEnumerable;
 
             if (list is not null)
@@ -123,7 +146,7 @@ namespace Scriban.Syntax
                 //int startIndex = 0;
                 int limit = -1;
                 int continueIndex = 0;
-                if (NamedArguments is not null)
+                if (NamedArguments is not null && NamedArguments.Count > 0)
                 {
                     bool reversed = false;
                     int offset = 0;
@@ -200,7 +223,14 @@ namespace Scriban.Syntax
 
                         if (variable is ScriptVariable loopVariable)
                         {
-                            context.SetLoopVariable(loopVariable, value);
+                            if (context.PlanActive)
+                            {
+                                context.SetLoopVariableFast(loopVariable, value);
+                            }
+                            else
+                            {
+                                context.SetLoopVariable(loopVariable, value);
+                            }
                         }
                         else
                         {

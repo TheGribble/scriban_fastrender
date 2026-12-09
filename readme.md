@@ -50,6 +50,7 @@ Scriban can also be used in pure scripting context without templating (`{{` and 
 - Multiple parsing modes through `ScriptLang` and `ScriptMode`, including Scriban, Liquid, and Scientific parsing.
 - Fine-grained runtime control through `TemplateContext` options such as relaxed member, function, target, and indexer access.
 - Runtime evaluation helpers such as `object.eval` and `object.eval_template`.
+- Compiled execution plans for fast repeated `Render`/`Evaluate` of a parsed template ([details](https://scriban.github.io/docs/runtime/fast-rendering/)).
 - Async rendering support with `Template.RenderAsync`.
 - Native AOT and trimming-friendly APIs on .NET 8+ when using the AOT-safe surface documented in the runtime guides.
   

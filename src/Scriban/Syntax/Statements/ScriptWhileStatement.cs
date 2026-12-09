@@ -46,8 +46,25 @@ namespace Scriban.Syntax
 
         protected override object? LoopItem(TemplateContext context, LoopState state)
         {
-            return Body is null ? null : context.Evaluate(Body);
+            if (Body is null)
+            {
+                return null;
+            }
+
+            var planBody = PlanBody;
+            if (planBody is not null && context.PlanActive)
+            {
+                context.CurrentNode = Body;
+                return planBody.Eval(context);
+            }
+            return context.Evaluate(Body);
         }
+
+        /// <summary>The body of the loop compiled in the execution plan of the template, run when the plan is active.</summary>
+        internal Runtime.Plan.PlanNode? PlanBody;
+
+        /// <summary>The condition compiled in the execution plan, evaluated when the plan is active.</summary>
+        internal Runtime.Plan.PlanNode? PlanCondition;
 
         protected override object? EvaluateImpl(TemplateContext context)
         {
@@ -65,7 +82,20 @@ namespace Scriban.Syntax
                     break;
                 }
 
-                var conditionResult = context.ToBool(Condition.Span, context.Evaluate(Condition));
+                object? conditionValue;
+                var planCondition = PlanCondition;
+                if (planCondition is not null && context.PlanActive)
+                {
+                    context.CurrentNode = Condition;
+                    conditionValue = planCondition.Eval(context);
+                    context.CurrentNode = this;
+                }
+                else
+                {
+                    conditionValue = context.Evaluate(Condition);
+                }
+
+                var conditionResult = context.ToBool(Condition.Span, conditionValue);
                 if (!conditionResult)
                 {
                     break;

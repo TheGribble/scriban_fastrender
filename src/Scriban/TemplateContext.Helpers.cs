@@ -399,6 +399,28 @@ namespace Scriban
         {
             if (destinationType is null) throw new ArgumentNullException(nameof(destinationType));
 
+            // Early exit (before inspecting Nullable<T>) if types are already equal
+            if (value is not null && ReferenceEquals(value.GetType(), destinationType))
+            {
+                return value;
+            }
+
+            // Fast paths for the most common numeric conversions (script literals are int/double)
+            if (value is int intValue)
+            {
+                if (destinationType == typeof(float)) return (float)intValue;
+                if (destinationType == typeof(double)) return (double)intValue;
+                if (destinationType == typeof(long)) return (long)intValue;
+            }
+            else if (value is double doubleValue)
+            {
+                if (destinationType == typeof(float)) return (float)doubleValue;
+            }
+            else if (value is float floatValue)
+            {
+                if (destinationType == typeof(double)) return (double)floatValue;
+            }
+
             // Make sure that we are using the underlying type of a a Nullable type
             bool isNullable;
             (isNullable, destinationType) = GetNullableInfo(destinationType);
